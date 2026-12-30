@@ -35,6 +35,22 @@ dt{font-weight:700}dd{margin:0}
 .src{font-size:.88rem;color:var(--sub)}
 .src a{color:#1d3a8a;word-break:break-all}
 .warn{border:2px solid #c0392b;border-radius:8px;padding:10px 14px;margin-top:20px;font-size:.95rem;background:#fff}
+.avg{font-size:.92rem;font-weight:700;margin-top:6px}
+.rv{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:8px 0;break-inside:avoid}
+.rvh{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:.95rem}
+.tag{background:#eef1f6;border-radius:999px;padding:0 10px;font-size:.82rem}
+.stars{color:#d98a00;letter-spacing:1px}
+.rvc{margin:4px 0;font-size:.95rem;white-space:pre-wrap}
+.rvd{font-size:.8rem;color:var(--sub)}
+#rform{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:grid;gap:10px}
+#rform label{display:grid;gap:4px;font-weight:700;font-size:.95rem}
+#rform select,#rform textarea{font:inherit;padding:8px;border:1px solid #bbb;border-radius:8px;width:100%}
+#rform textarea{min-height:90px}
+#rform button{font:inherit;font-weight:700;padding:10px;border:0;border-radius:8px;background:#1d3a8a;color:#fff;cursor:pointer}
+#rform button:disabled{opacity:.5}
+.hp{position:absolute;left:-9999px;height:0;overflow:hidden}
+#rstatus{min-height:1.5em;font-size:.95rem;font-weight:700}
+@media print{#rform,#rformh{display:none}}
 @media(max-width:600px){dl{grid-template-columns:1fr}dt{margin-top:6px}#map{height:340px}.total{margin-left:0}}
 @media print{
  body{background:#fff;font-size:12pt}
@@ -61,6 +77,26 @@ dt{font-weight:700}dd{margin:0}
  <p class="note">※ピンは各エリアのおおよその位置です。ピンや下のカードを押すと詳しい情報が出ます。</p>
  <h2>おすすめ順のエリア一覧</h2>
  <div id="list"></div>
+ <h2>在学生のクチコミ</h2>
+ <p class="note">投稿は個人の感想です。お店や個人への悪口、個人が特定される内容は書かないでください。</p>
+ <div id="reviews"></div>
+ <h2 id="rformh">クチコミを投稿する</h2>
+ <form id="rform">
+  <label>エリア<select id="f_spot" name="spot" required></select></label>
+  <label>ジャンル<select id="f_genre" name="genre" required></select></label>
+  <label>学年<select id="f_grade" name="grade" required></select></label>
+  <label>おすすめ度<select name="rating" required>
+   <option value="5">★★★★★ (5)とてもおすすめ</option>
+   <option value="4">★★★★☆ (4)おすすめ</option>
+   <option value="3" selected>★★★☆☆ (3)ふつう</option>
+   <option value="2">★★☆☆☆ (2)あまり</option>
+   <option value="1">★☆☆☆☆ (1)おすすめしない</option>
+  </select></label>
+  <label>コメント(300字まで)<textarea name="comment" maxlength="300" required placeholder="例:自転車で通えて、朝がとても楽です。"></textarea></label>
+  <input class="hp" type="text" name="web" tabindex="-1" autocomplete="off" aria-hidden="true">
+  <button type="submit">投稿する</button>
+  <div id="rstatus" role="status"></div>
+ </form>
  <h2>出典</h2>
  <ul class="src">
   <li>通える駅:<a href="https://www.athome.co.jp/forstudents/100180/999/">アットホーム 京都産業大学周辺</a></li>
@@ -145,11 +181,78 @@ AREAS.forEach(function(a,i){
  markers.push(m);
  var d=document.createElement("div");
  d.className="card";d.style.borderLeftColor=a.c.bg;
- d.innerHTML="<div class=\"head\"><span class=\"badge\" style=\"background:"+a.c.bg+";color:"+a.c.fg+"\">"+a.rankText+"</span><h3>"+a.name+"</h3><span class=\"total\">総合 "+a.total.toFixed(1)+" / 5.0</span></div><div class=\"sub\">"+a.sub+"</div><dl>"+detail(a)+"</dl><div class=\"comment\">"+a.comment+"</div>";
+ d.innerHTML="<div class=\"head\"><span class=\"badge\" style=\"background:"+a.c.bg+";color:"+a.c.fg+"\">"+a.rankText+"</span><h3>"+a.name+"</h3><span class=\"total\">総合 "+a.total.toFixed(1)+" / 5.0</span></div><div class=\"sub\">"+a.sub+"</div><dl>"+detail(a)+"</dl><div class=\"avg\" data-spot=\""+a.name+"\"></div><div class=\"comment\">"+a.comment+"</div>";
  d.onclick=function(){map.setView([a.lat,a.lng],15);m.openPopup();document.getElementById("map").scrollIntoView({behavior:"smooth",block:"center"})};
  list.appendChild(d);
 });
 map.fitBounds(bounds,{padding:[30,30]});
+
+/* ===== クチコミ(Supabase) ===== */
+/* ↓ ここの2行を、自分のSupabaseの値に書き換えます(公開用のキーだけ。service_roleは入れない) */
+var SUPABASE_URL="https://YOUR-PROJECT-ID.supabase.co";
+var SUPABASE_KEY="YOUR-PUBLIC-ANON-KEY";
+
+var GENRES=["スーパー","コンビニ","治安","遊び・買い物","交通・アクセス","家賃"];
+var GRADES=["1年","2年","3年","4年","院生"];
+var configured=SUPABASE_URL.indexOf("YOUR-")<0&&SUPABASE_KEY.indexOf("YOUR-")<0;
+var box=document.getElementById("reviews"),statusEl=document.getElementById("rstatus"),lastPost=0;
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function fill(id,arr){var s=document.getElementById(id);arr.forEach(function(v){var o=document.createElement("option");o.value=v;o.textContent=v;s.appendChild(o)})}
+fill("f_spot",AREAS.map(function(a){return a.name}));
+fill("f_genre",GENRES);
+fill("f_grade",GRADES);
+function stars(n){return "★".repeat(n)+"☆".repeat(5-n)}
+function say(t){statusEl.textContent=t}
+function api(path,opt){
+ opt=opt||{};
+ opt.headers=Object.assign({apikey:SUPABASE_KEY,Authorization:"Bearer "+SUPABASE_KEY,"Content-Type":"application/json"},opt.headers||{});
+ return fetch(SUPABASE_URL+"/rest/v1/"+path,opt);
+}
+function render(rows){
+ box.textContent="";
+ if(!rows.length)box.appendChild(el("p","note","まだクチコミがありません。最初の投稿をお待ちしています。"));
+ var sum={};
+ rows.forEach(function(r){
+  var s=sum[r.spot]||(sum[r.spot]={t:0,n:0});s.t+=r.rating;s.n++;
+  var c=el("div","rv"),h=el("div","rvh");
+  h.appendChild(el("strong",null,r.spot));
+  h.appendChild(el("span","tag",r.genre));
+  h.appendChild(el("span","tag",r.grade));
+  h.appendChild(el("span","stars",stars(r.rating)));
+  c.appendChild(h);
+  c.appendChild(el("p","rvc",r.comment));
+  c.appendChild(el("div","rvd",new Date(r.created_at).toLocaleDateString("ja-JP")));
+  box.appendChild(c);
+ });
+ document.querySelectorAll(".avg").forEach(function(d){
+  var s=sum[d.getAttribute("data-spot")];
+  d.textContent=s?"在学生の評価:★"+(s.t/s.n).toFixed(1)+"("+s.n+"件)":"在学生のクチコミ:まだありません";
+ });
+}
+function load(){
+ if(!configured){box.appendChild(el("p","note","クチコミ機能は準備中です。"));return}
+ api("reviews?select=spot,genre,grade,rating,comment,created_at&order=created_at.desc&limit=100")
+  .then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})
+  .then(render)
+  .catch(function(){box.textContent="";box.appendChild(el("p","note","クチコミを読み込めませんでした。時間をおいてもう一度お試しください。"))});
+}
+document.getElementById("rform").addEventListener("submit",function(e){
+ e.preventDefault();
+ if(!configured){say("クチコミ機能は準備中です。");return}
+ var f=e.target;
+ if(f.web.value)return;
+ var comment=f.comment.value.trim();
+ if(comment.length<5){say("コメントは5文字以上で書いてください。");return}
+ var now=Date.now();
+ if(now-lastPost<30000){say("続けて投稿するときは、少し時間をあけてください。");return}
+ var body={spot:f.spot.value,genre:f.genre.value,grade:f.grade.value,rating:parseInt(f.rating.value,10),comment:comment};
+ var btn=f.querySelector("button");btn.disabled=true;say("送信中です…");
+ api("reviews",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(body)})
+  .then(function(r){if(!r.ok)throw new Error(r.status);lastPost=now;f.reset();say("投稿ありがとうございました!");load()})
+  .catch(function(){say("投稿できませんでした。時間をおいてもう一度お試しください。")})
+  .then(function(){btn.disabled=false});
+});
+load();
 </script>
 </body>
 </html>
